@@ -364,33 +364,23 @@ docs](/inferno-core/docs/Inferno/Entities/TestSuite.html#suite_summary-class_met
 docs](/inferno-core/docs/Inferno/DSL/Configurable.html#config-instance_method)
 
 ----
-## Simulation Validation
-**Description**: Flag a test or group as checking whether Inferno's simulation of a partnering
-system is conformant. Tests and groups flagged in this way do not check the behavior of the tested
-system. They must still pass to ensure that all parts of the demonstrated exchange
-are conformant.
+## Badges
 
-Tests and groups with this flag will be rendered in the UI with the following badge: 
-{% include figure.html 
-    file="simulation_verification_badge.png"
-    alt="Example of the simulation_verification badge"
-    caption="This badge visually indicates tests that are flagged as simulation_verification"
-    description="A screenshot of the simlulation verification badge with the stylized Inferno flaming 'o' and the words 'simulation verification' on a light orange background"
-    maxwidth="100%"
-%}
+The following methods are used to flag tests and groups with badges displayed in
+the [test interface](/docs/user-interface). Through these badges, testers can gain
+important context regarding a test or group, such as whether they can expect to
+take additional actions, e.g., triggering message to Inferno, during execution.
 
-**Can Be Used In**: `Test`, `Group`
+### Attestation
+{:toc-skip}
 
-**Reference**: [`flag_as_simulation_verification` in the API
-docs](/inferno-core/docs/Inferno/DSL/Runnable.html#flag_as_simulation_verification-instance_method)
+**Description**: Flag a test or group as requiring attestation of a behavior that
+Inferno cannot independently verify. Tests flagged in this way rely on the tester's
+confirmation rather than automated verification and there is no expectation
+that any evidence will be provided to support that claim. 
 
-----
-## Attestation
-**Description**: Flag a test as requiring user attestation of a behavior that Inferno cannot
-independently verify. Tests flagged in this way rely on the tester's confirmation rather than
-automated verification.
-
-Tests with this flag will be rendered in the UI with the following badge:
+Tests with this flag and their ancestor groups will be rendered in the UI
+with the following badge:
 {% include figure.html 
     file="attestation_badge.png"
     alt="Example of the attestation badge"
@@ -399,13 +389,37 @@ Tests with this flag will be rendered in the UI with the following badge:
     maxwidth="100%"
 %}
 
-**Can Be Used In**: `Test`
+**Can Be Used In**: `Test`, `Group`
 
 **Reference**: [`flag_as_attestation` in the API
 docs](/inferno-core/docs/Inferno/DSL/Runnable.html#flag_as_attestation-instance_method)
 
-----
-## Tester-Initiated Exchange
+### Visual Inspection
+{:toc-skip}
+
+**Description**: Flag a test or group as requiring the tester to visually inspect
+the tested system and confirm behavior that Inferno cannot independently verify.
+Like those flagged as [attestations](#attestation),
+these tests rely on the tester's confirmation rather than automated verification, but they
+also require that the confirmation be backed up by visuak inspection of the tested system.
+
+Tests with this flag and their ancestor groups will be rendered in the UI with the following badge:
+{% include figure.html 
+    file="visual_inspection_badge.png"
+    alt="Example of the visual inspection badge"
+    caption="This badge visually indicates tests that are flagged as requiring visual inspection"
+    description="A screenshot of the visual inspection badge with an eye icon and the words 'Visual Inspection' on a light yellow background."
+    maxwidth="100%"
+%}
+
+**Can Be Used In**: `Test`, `Group`
+
+**Reference**: [`flag_as_visual_inspection` in the API
+docs](/inferno-core/docs/Inferno/DSL/Runnable.html#flag_as_visual_inspection-instance_method)
+
+### Tester-Initiated Exchange
+{:toc-skip}
+
 **Description**: Flag a test as requiring user action within the system under test
 that triggers requests to Inferno's [simulated endpoints](/docs/advanced-test-features/waiting-for-requests#advanced-incoming-request-handling). Groups that are ancestors of the flagged
 test will also be flagged. Groups can also be flagged explicitly.
@@ -425,3 +439,24 @@ Tests with this flag and their ancestor groups will be rendered in the UI with t
 **Reference**: [`flag_as_tester_initiated_exchange` in the API
 docs](/inferno-core/docs/Inferno/DSL/Runnable.html#flag_as_tester_initiated_exchange-instance_method)
 
+### Simulation Verification
+{:toc-skip}
+
+**Description**: Flag a test or group as checking whether Inferno's simulation of a partnering
+system is conformant. Tests and groups flagged in this way do not check the behavior of the tested
+system. They must still pass to ensure that all parts of the demonstrated exchange
+are conformant.
+
+Tests and groups with this flag will be rendered in the UI with the following badge: 
+{% include figure.html 
+    file="simulation_verification_badge.png"
+    alt="Example of the simulation_verification badge"
+    caption="This badge visually indicates tests that are flagged as simulation_verification"
+    description="A screenshot of the simlulation verification badge with the stylized Inferno flaming 'o' and the words 'simulation verification' on a light orange background"
+    maxwidth="100%"
+%}
+
+**Can Be Used In**: `Test`, `Group`
+
+**Reference**: [`flag_as_simulation_verification` in the API
+docs](/inferno-core/docs/Inferno/DSL/Runnable.html#flag_as_simulation_verification-instance_method)

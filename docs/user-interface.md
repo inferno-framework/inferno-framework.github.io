@@ -76,6 +76,20 @@ groups lets you see individual tests, and view details of test execution.
     maxwidth="666px"
 %}
 
+Tests and groups within the main test area can be flagged with one or more
+[badges](/docs/writing-tests/properties#badges). These badges provide testers
+with context about the test and whether they should expect to take additional
+actions while Inferno is executing the test. The Help link at the top of the
+header will display a dialog with a badge legend. You may also view a tooltip
+explaining each badge by hovering over the badge.
+
+{% include figure.html 
+    file="badges-legend.png"
+    alt="badge legend dialog"
+    caption="Help legend explains badges"
+    maxwidth="666px"
+%}
+
 Test Groups usually require various user-defined inputs, such as URLs for server
 endpoints, authorization information and test options. Click the "Run Tests"
 button at the top right of the Test Group in the main test area to open the test
