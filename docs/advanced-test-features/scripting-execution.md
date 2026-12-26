@@ -12,10 +12,12 @@ section: docs
 NOTE: This feature is experimental and details are subject to change.
 These changes may break scripts until this feature is officially released.
 
-NOTE: Inferno Core 1.7.0 changed the format of expected results files and what is compared:
+NOTE: Inferno Core 1.8.0 changed the format of expected results files and what is compared:
 - Existing expected results files will not match until they are regenerated. Run
   `bundle exec inferno execute_script -u` for each script and review the changes with
   `git diff` before committing (see [Updating Expected Results](#updating-expected-results)).
+- Existing expected results files can still be compared as before while confirming a change
+  (see [Comparing Against Expected Results Files in the Prior Format](#comparing-against-expected-results-files-in-the-prior-format)).
 - Requests and inputs/outputs are now compared by default, which may require scripts to add
   [normalizations](#normalized-strings) for details that vary between runs, such as UUIDs or tokens,
   or to [disable these comparisons](#disabling-comparisons).
@@ -54,7 +56,9 @@ execution and provide a summary of the results comparison performed.
 
 Before creating any sessions, Inferno validates the script configuration file and exits
 with exit code 1 if problems are found, such as a missing or invalid key, a step without
-exactly one action, or `command` steps without the `--allow-commands` option.
+exactly one action, an invalid or [self-matching](#normalized-strings) normalization rule, an
+expected results file that isn't a JSON array of results, or `command` steps without the
+`--allow-commands` option.
 
 Inferno will use exit code 3 when an error is encountered during execution. Error cases include the following,
 separated into cases where a detailed results comparison is performed and those
@@ -107,8 +111,9 @@ comparison will be skipped.
 Comparison is performed by the `execute_script` CLI using the same comparison logic as the
 [`inferno session compare` CLI](/docs/getting-started/inferno-cli#manage-sessions), but with
 knowledge of the script's sessions and configured normalizations. Comparison involves the following steps:
-- normalize the actual results using the session id, standard, and configured
-  [normalizations](#normalized-strings) (expected results files are stored already normalized).
+- normalize the actual and expected results using the session id, standard, and configured
+  [normalizations](#normalized-strings). Expected results files are stored already normalized,
+  so this normally changes only the actual results.
 - match individual result entries using the runnable id (`test_id`, `test_group_id`, or `test_suite_id`).
 - compare the matched result entries, looking at (each except the status can be disabled in
   the [`comparison_config`](#disabling-comparisons) section of the script configuration
@@ -174,8 +179,45 @@ aren't rewritten. Review the changes with `git diff` before committing.
 Because expected results are stored already normalized, regenerate the affected expected
 results with `-u` and review the diff after
 - adding, changing, or removing a [normalization rule](#normalized-strings),
+- changing `normalize_session_ids` or `default_normalizations`,
 - renaming a session, or
 - changing a [comparison setting](#disabling-comparisons) in the script configuration file.
+
+#### Comparing Against Expected Results Files in the Prior Format
+
+Expected results files written before Inferno Core 1.8.0 contain the session's full results
+without normalization. Regenerating them with `-u` is the long-term fix, but the resulting diff
+mixes the format change with any change in results, so on its own it can't confirm that a change
+didn't alter results. To first check results against the existing files, add the following to
+the script's `comparison_config`, which compares as earlier versions did:
+
+```yaml
+comparison_config:
+  normalize_session_ids: false
+  default_normalizations: false
+  compare_requests: false
+  compare_io: false
+```
+
+With these settings:
+- Only the status, result message, and messages are compared. Only the script's
+  `normalized_strings` are applied, to both the existing file and the actual results.
+- Fields in the existing file that aren't compared, such as ids, timestamps, and requests,
+  are ignored.
+- When results don't match, Inferno warns that the expected results appear to be in an older
+  format. The actual results file written alongside uses the new format, so use the comparison
+  CSV file rather than diffing the two JSON files.
+
+Don't use `-u` while these settings are in place: it would write a new-format file without
+requests or inputs/outputs and with raw session ids, which won't match the next run.
+
+To migrate a script:
+1. Add the settings above and run the script to confirm its results still match.
+2. Remove the settings, keeping any comparison you want to stay disabled (e.g., `compare_io: false`).
+3. Run the script with `-u` and review the diff. Expect the whole file to change.
+4. Run the script again without `-u` to confirm it matches. If requests or inputs/outputs
+   differ between runs, add [normalizations](#normalized-strings) or
+   [disable those comparisons](#disabling-comparisons), then repeat steps 3 and 4.
 
 #### Cleaning Up Result Files
 
@@ -274,9 +316,16 @@ different Inferno hosts, from triggering an execution failure. Each entry in the
     instead with the single value)
   - `replacement:` the string that replaces the patterns (e.g., `<UUID>`)
 
-Session ids for every session in the script are always replaced with `<NAME.session_id>`
+Because expected results are stored already normalized and are normalized again when compared,
+a rule's pattern must not match its own replacement. For example, a pattern of `token` with
+replacement `<token>`, or `/[A-Z]{4,}/` with the default `<NORMALIZED>`, would change the stored
+text again on every comparison so that it never matches. Such rules are reported as errors
+before the script runs.
+
+By default, session ids for every session in the script are replaced with `<NAME.session_id>`
 (where `NAME` is the session name, or the suite when no name is given) before the
 configured normalizations are applied, so configured rules can refer to these placeholders.
+Include `normalize_session_ids: false` in the comparison config to disable this.
 
 The configured normalizations also do not need to include these standard normalizations which
 are performed automatically unless disabled by including `default_normalizations: false`
@@ -458,7 +507,7 @@ comparison_config:
               matches: ^There is a problem with the terminology resources
 ```
 
-Note that the `normalized_strings:` and `default_normalizations:` keys apply to the whole script
+Note that the `normalized_strings:`, `normalize_session_ids:`, and `default_normalizations:` keys apply to the whole script
 and never appear under the `sessions:` key.
 
 ### Steps
