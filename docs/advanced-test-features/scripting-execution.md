@@ -12,6 +12,17 @@ section: docs
 NOTE: This feature is experimental and details are subject to change.
 These changes may break scripts until this feature is officially released.
 
+NOTE: Inferno Core 1.7.0 changed the format of expected results files and what is compared:
+- Existing expected results files will not match until they are regenerated. Run
+  `bundle exec inferno execute_script -u` for each script and review the changes with
+  `git diff` before committing (see [Updating Expected Results](#updating-expected-results)).
+- Requests and inputs/outputs are now compared by default, which may require scripts to add
+  [normalizations](#normalized-strings) for details that vary between runs, such as UUIDs or tokens,
+  or to [disable these comparisons](#disabling-comparisons).
+- Script configuration files are now validated before they run, so existing scripts with errors
+  may fail until the reported issues are addressed.
+- The [`http_get` step action](#what-action-to-take) requires Inferno Core 1.7.0 or later.
+
 Inferno supports the scripting of test suite execution through the `inferno execute_script`
 [CLI command](/docs/getting-started/inferno-cli#complex-scripted-execution). This command takes
 as input the location of one or more [configuration files](#creating-script-configuration-files)
@@ -80,7 +91,7 @@ To start runs, Inferno uses the [`inferno session start_run` CLI](/docs/getting-
 #### Check Results
 
 For each session in the script, Inferno will compare the results in the expected results
-file (see [Expected Results File and Alternates](#expected-results-file-and-alternates))
+file (see [Expected Result File Identification](#expected-result-file-identification))
 to the results of the completed session execution. Configuration of the comparison is
 detailed in the [`comparison_config`](#result-comparison-config) section of the script
 configuration file.
@@ -93,36 +104,77 @@ and indicate this with expected messages. However, if any tests end with an `err
 indicating a problem in the test execution logic, the script execution will fail and result
 comparison will be skipped.
 
-Comparison is performed using the [`inferno session compare` CLI](/docs/getting-started/inferno-cli#manage-sessions)
-using the `-f` flag to specify the expected file. Comparison involves the following steps:
-- normalize the expected and actual results using the standard and configured
-  [`normalized_strings`](#normalized-strings).
+Comparison is performed by the `execute_script` CLI using the same comparison logic as the
+[`inferno session compare` CLI](/docs/getting-started/inferno-cli#manage-sessions), but with
+knowledge of the script's sessions and configured normalizations. Comparison involves the following steps:
+- normalize the actual results using the session id, standard, and configured
+  [normalizations](#normalized-strings) (expected results files are stored already normalized).
 - match individual result entries using the runnable id (`test_id`, `test_group_id`, or `test_suite_id`).
 - compare the matched result entries, looking at (each except the status can be disabled in
-  the [`comparison_config`](#result-comparison-config) section of the script configuration
+  the [`comparison_config`](#disabling-comparisons) section of the script configuration
   file or using command flags.)
   - the status (e.g., pass, fail),
   - the result message (disable via CLI with `--no-compare-result-message`),
-  - individual messages (disable via CLI with `--no-compare-messages`),
-  - requests (disable via CLI with `--no-compare-requests`),
-  - inputs and outputs (disable via CLI with `--no-compare-io`).
+  - individual messages, including type and message text (disable via CLI with `--no-compare-messages`),
+  - requests, including direction, verb, URL, and status (disable via CLI with `--no-compare-requests`),
+  - inputs and outputs, including name and value (disable via CLI with `--no-compare-io`).
+
+A comparison is performed only when neither the command line nor the script configuration
+file turns it off.
+
+Note that the standalone `inferno session compare -f` CLI applies the standard normalizations
+for the Inferno given with `-I`, but it doesn't know the script's sessions or its
+`normalized_strings`. Expected results files that contain `<NAME.session_id>` placeholders
+or depend on the script's normalizations must be compared by running the script.
 
 When the actual and expected results do not match, two files will be written in the same location as the expected file:
-- actual results: a file with the results json (prior to normalization)
-- comparison analysis: a csv file with details of results that differed, including normalized details
-These files are named using the same prefix as the executed file and include a timestamp for the execution so that
-they will be unique for each script execution.
+- actual results: a json file with the actual results in the same form as the expected
+  results file (only the compared fields, normalized).
+- comparison analysis: a csv file with details of results that differed, including normalized details.
 
-When the target expected results file does not exist or the `--update-expected` (`-u`) flag
-is passed the expected results file will be written by normalizing the output of the
-[`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions). 
-Specifically, values that are expected to be different across runs like ids and timestamps
-are removed and standard and [configured](#normalized-strings) normalizations
-are applied. The `execute_script` CLI will exit with an error status when the file
-is created, unless the `-u` flag is used. After creation or update of an expected results
+These files are named using the same prefix as the expected results file (the part of the file
+name before `expected.json`), include a timestamp for the execution so that they will be unique
+for each script execution, and, when the `-I` option is used, end with a suffix identifying the
+Inferno host (e.g., `g10_actual_results_20261202_120000_inferno.healthit.gov.json`).
+
+#### Expected Results Files
+
+Expected results files contain only the fields used in comparison: the result's test, group,
+or suite id, `result`, `result_message`, `messages` (type and message), `requests` (direction,
+verb, URL, and status), and `inputs`/`outputs` (name and value). Fields for comparisons
+[turned off in the script configuration file](#disabling-comparisons) are not stored, though
+the command line `--no-compare-*` flags don't change what is stored. Values are stored with
+all [normalizations](#normalized-strings) applied, so regenerating an expected results file
+only changes it when compared content changes. To get a session's full results (including
+result and request ids and timestamps), use the
+[`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions).
+
+When the target expected results file does not exist, it will be written using the results
+of the run. The `execute_script` CLI will exit with an error status when the file
+is created, unless the `-u` flag is used. After creation of an expected results
 file in this way, users should review the results using the file and/or the Inferno
 UI to make sure that they are the expected results as subsequent script executions
 will perform the comparison using that file as the expected results.
+
+#### Updating Expected Results
+
+When a change intentionally alters results, run the affected scripts with
+`--update-expected` (`-u`):
+
+```sh
+bundle exec inferno execute_script -u execution_scripts/path/to/script.yaml
+```
+
+Expected results files are overwritten with the actual results whenever their stored content
+would change (not only when results don't match), instead of writing actual results and
+comparison files, and the comparison is treated as passing. Files that are already current
+aren't rewritten. Review the changes with `git diff` before committing.
+
+Because expected results are stored already normalized, regenerate the affected expected
+results with `-u` and review the diff after
+- adding, changing, or removing a [normalization rule](#normalized-strings),
+- renaming a session, or
+- changing a [comparison setting](#disabling-comparisons) in the script configuration file.
 
 ## Creating Script Configuration Files
 
@@ -169,7 +221,8 @@ comparison includes for each test:
 - requests
 - inputs and outputs
 
-Each expected result file is the normalized output of `session results` CLI command.
+Each [expected results file](#expected-results-files) contains the compared fields of the
+session's results in normalized form.
 These files are too complex to create by hand, so Inferno generates the target file
 the first time a script is run and whenever the `--update-expected` (`-u`) flag is
 used. Developers are expected to review the results of the Inferno session to
@@ -216,6 +269,27 @@ in the comparison config:
     with `SecureRandom.hex(32)`) are replaced with `<RANDOM_64_CHAR_HEX>`. This runs
     last so that a script's own rules for these values take precedence.
 
+Because the base URL is replaced after the configured normalizations, write rules for values
+within Inferno URLs without the base URL. For example, a rule with pattern
+`/resume\?token=\w+/` and replacement `resume?token=<TOKEN>` stores
+`<INFERNO_BASE_URL>/custom/demo/resume?token=<TOKEN>` whichever Inferno the script runs
+against. Rules can also match URLs that happen to start with the base URL of one Inferno,
+such as canonical URLs under `https://inferno.healthit.gov/suites`, so that they're
+normalized the same way when run against any Inferno. Keep such rules specific to those URLs
+(e.g., include the canonical's path): a rule for `https://inferno.healthit.gov/suites` alone
+also matches that Inferno's own URLs when run against it, so they would be stored differently
+than when run elsewhere.
+
+The base URL is replaced only where it's a URL to the same Inferno: where it's followed by
+`/`, `?`, `#`, or the end of the URL (whitespace, a quote or bracket, or punctuation such as
+a sentence-ending `.` or `:`). This includes its URL-encoded form, e.g., in a `redirect_uri`
+value. It isn't replaced within a different host, port, or path: with a base URL of
+`http://localhost:4567`, `http://localhost:45678` and `http://localhost:4567.example.com`
+are left as is, as is `.../suites.json` when the base URL ends in `/suites`. It also isn't
+replaced in a different case (`HTTP://LOCALHOST:4567`), with JSON-escaped slashes
+(`http:\/\/localhost:4567`), without its scheme (`localhost:4567`), or when URL-encoded
+twice. Add rules for these to the script's `normalized_strings` if its results need them.
+
 For example, the following configuration normalizes the reference server
 url, pkce code challenges, and UUIDs, each with a specific replacement string
 for ease of debugging.
@@ -233,7 +307,11 @@ comparison_config:
       pattern: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 ```
 
-Common normalizations to consider include the following
+Only values that change on every run and are unlikely to be mistaken for anything
+else are normalized by default. Other values often change between runs too, but
+whether they do depends on the test kit, and normalizing a value that doesn't vary
+hides real differences (e.g., a test returning the wrong resource id). Common
+normalizations to consider adding when a script's results need them include the following:
 
 ```yaml
 comparison_config:
@@ -251,10 +329,14 @@ comparison_config:
       pattern: /code_challenge=[A-Za-z0-9_-]{43}/
     # Timestamps in a decoded JWT
     - replacement: <EXP>
-      pattern: '/"exp\\*":\s*\K\d{10}/'
+      pattern: '/"exp\\*":\s*\K\d{10}(?!\d)/'
     - replacement: <IAT>
-      pattern: '/"iat\\*":\s*\K\d{10}/'
+      pattern: '/"iat\\*":\s*\K\d{10}(?!\d)/'
 ```
+
+Prefer rules tied to where a value appears, like the code challenge rule above, over rules
+for a value's general shape. A rule for any long base64 string, for example, also
+matches attachments and other fixed content.
 
 #### Disabling Comparisons
 
