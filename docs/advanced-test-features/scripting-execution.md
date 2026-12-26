@@ -9,9 +9,13 @@ section: docs
 
 ## Overview
 
+NOTE: This feature is experimental and details are subject to change.
+These changes may break scripts until this feature is officially released.
+
 Inferno supports the scripting of test suite execution through the `inferno execute_script`
-[CLI command](/docs/getting-started/inferno-cli#complex-scripted-execution). This command takes as input a
-[configuration file](#creating-script-configuration-files) that tells Inferno when and how to perform
+[CLI command](/docs/getting-started/inferno-cli#complex-scripted-execution). This command takes
+as input the location of one or more [configuration files](#creating-script-configuration-files)
+that tells Inferno when and how to perform
 execution steps both inside and outside of Inferno. The results of the session are compared
 against the results of a known-good execution to identify any regressions. The script
 can be executed against the local Inferno instance or a specific remote instance. These scripts
@@ -44,7 +48,7 @@ where it is not:
   - Compared results for one or more sessions did not match.
   - Script execution reached an unmatched stable state (no action specified for a `done` or `waiting` state).
 - No results comparison performed
-  - The exepected results file for one or more sessions did not exist and was generated.
+  - The expected results file for one or more sessions did not exist and was generated.
   - Script execution had to be interrupted due to a timeout. 
   - The results contained an `error` result, indicating a problem in the test logic
 
@@ -83,10 +87,17 @@ comparison will be skipped.
 
 Comparison is performed using the [`inferno session compare` CLI](/docs/getting-started/inferno-cli#manage-sessions)
 using the `-f` flag to specify the expected file. Comparison involves the following steps:
-- normalize the expected and actual results using the configured [`normalized_strings`](#normalized-strings)
-- match individual result entries using the runnable id (`test_id`, `test_group_id`, or `test_suite_id`)
-- compare the matched result entries, looking at the status (e.g., pass, fail), the result message, and the
-  individual messages within the result
+- normalize the expected and actual results using the standard and configured
+  [`normalized_strings`](#normalized-strings).
+- match individual result entries using the runnable id (`test_id`, `test_group_id`, or `test_suite_id`).
+- compare the matched result entries, looking at (each except the status can be disabled in
+  the [`comparison_config`](#result-comparison-config) section of the script configuration
+  file or using command flags.)
+  - the status (e.g., pass, fail),
+  - the result message (disable via CLI with `--no-compare-result-message`),
+  - individual messages (disable via CLI with `--no-compare-messages`),
+  - requests (disable via CLI with `--no-compare-requests`),
+  - inputs and outputs (disable via CLI with `--no-compare-io`).
 
 When the actual and expected results do not match, two files will be written in the same location as the expected file:
 - actual results: a file with the results json (prior to normalization)
@@ -94,9 +105,13 @@ When the actual and expected results do not match, two files will be written in 
 These files are named using the same prefix as the executed file and include a timestamp for the execution so that
 they will be unique for each script execution.
 
-When the target expected results file does not exist it will be created using the output of the
-[`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions). The `execute_script`
-CLI will exit with an error status in this case. After creation of a expected results
+When the target expected results file does not exist or the `--update-expected` (`-u`) flag
+is passed the exepected results file will be written by normalizing the output of the
+[`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions). 
+Specifically, values that are expected to be different across runs like ids and timestamps
+are removed and standard and [configured](#normalized-strings) normalizations
+are applied. The `execute_script` CLI will exit with an error status when the file
+is created, unless the `-u` flag is used. After creation or update of a expected results
 file in this way, users should review the results using the file and/or the Inferno
 UI to make sure that they are the expected results as subsequent script executions
 will perform the comparison using that file as the expected results.
@@ -125,19 +140,35 @@ file for a complete format reference.
 Each script configuration file will indicate a list (sequence) of one or more Inferno sessions to create under
 the `sessions:` top-level key. Each sequence includes
 - **Suite** (`suite:`): *Required* - the internal id for the suite or the title selected in the UI.
-- **Name** (`name:`): *Conditional* - a short key used to identify the session in steps.
-  Required when multiple sessions are defined, otherwise optional.
+- **Name** (`name:`): *Conditional* - a short key used to refer to the session in steps, template
+  tokens (e.g., `{<name>.session_id}`), and the per-session `comparison_config:` entries.
+  Required when multiple sessions are defined, otherwise optional (the suite id is used as the
+  key when no name is given). Names must be unique and must not contain whitespace, `.`, `{`, or `}`.
 - **Preset** (`preset:`): *Optional* - the internal id or title of a preset to use for the session.
-- **Suite Options** (`suite_options:`): *Optional* - pairs of `key: value` entries each corresponding to a suite
-  option. The key can be either the internal id or the title from the UI. The value can be either
-  the internal value or the label from the UI.
+- **Suite Options** (`suite_options:`): *Optional* - pairs of `key: value` entries each
+  corresponding to a suite option. The key can be either the internal id or the title from the UI.
+  The value can be either the internal value or the label from the UI.
 
 ### Result Comparison Config
 
 After completing the script, the results of the executed session will be compared for each
-session to the expected results recorded in the session's expected results file. Because
-direct comparison of results from different runs across different systems (e.g., local vs
-deployed) will not always be directly comparable, two mechanisms are provided to tweak
+session to the expected results recorded in the session's expected results file. This
+comparison includes for each test:
+- the status (e.g., pass, fail)
+- the result message
+- individual messages
+- requests
+- inputs and outputs
+
+Each expected result file is the normalized output of `session results` CLI command.
+These files are too complex to create by hand, so Inferno generates the target file
+the first time a script is run and whenever the `--update-expected` (`-u`) flag is
+used. Developers are expected to review the results of the Inferno session to
+confirm that the results represent the desired outcome as further runs will be compared
+against what has been recorded.
+
+Because direct comparison of results from different runs across different systems (e.g., local vs
+deployed) will not always be directly comparable, three mechanisms are provided to tweak
 the actual and/or expected results to facilitate like-to-like comparison.
 
 All configurations around results comparison are nested under the `comparison_config:` top-level
@@ -145,32 +176,39 @@ key.
 
 #### Normalized Strings
 
-Before comparing the actual results to the expected results, Inferno will replace strings
-indicated in the `normalized_strings:` key. This prevents these values, which are expected
-to be different between runs and across different Inferno hosts, from triggering an execution
-failure. Each entry in the sequence can be
+Before comparing the actual results to the expected results, Inferno will replace 
+a standard set of strings as well as those indicated in the `normalized_strings:` key.
+This prevents these values, which are expected to be different between runs and across
+different Inferno hosts, from triggering an execution failure. Each entry in the sequence can be
 - A raw string: the exact string and its URL-encoded form are replaced with the string `<NORMALIZED>`
 - A raw regex: strings matching the regex are replaced with the string `<NORMALIZED>`
 - An object with two keys that provides specific replacement strings (useful for debugging):
   - `patterns:` a sequence of strings or regexes used to identify the strings to replace,
     which behave like the raw forms. (for single-entry lists, the `pattern:` can be used
     instead with the single value)
-  - `replacement:` the string that replaces the patterns (e.g., `<INFERNO_HOST>`)
+  - `replacement:` the string that replaces the patterns (e.g., `<UUID>`)
 
-For example, the following configuration normalizes, the inferno host, the reference server
+The configured normalizations do not need to include these standard normalizations which
+are performed automatically unless disabled by including `default_normalizations: false`
+in the comparison config:
+- Applied before the configured normalizations (note that these can be used in the
+  script-specific normalizaion rules):
+  - Session ids are replaced with `<NAME.session_id>`.
+  - ISO 8601 timestamps are replaced with `<TIMESTAMP>`.
+- Applied after the configured normalizations:
+  - The Inferno base URL (with or without its scheme's default port, e.g., `:443`)
+    is replaced with `<INFERNO_BASE_URL>`
+  - Any remaining 64-character lowercase hex values (e.g., wait identifiers created
+    with `SecureRandom.hex(32)`) are replaced with `<RANDOM_64_CHAR_HEX>`. This runs
+    last so that a script's own rules for these values take precedence.
+
+For example, the following configuration normalizes the reference server
 url, pkce code challenges, and UUIDs, each with a specific replacement string
 for ease of debugging.
 
-```
+```yaml
 comparison_config:
   normalized_strings:
-    - replacement: <INFERNO_HOST>
-      patterns:
-        - http://localhost:4567/inferno # local inferno core ruby
-        - http://localhost:4567 # local ruby
-        - http://localhost # local docker
-        - https://inferno.healthit.gov/suites # prod
-        - https://inferno-qa.healthit.gov/suites # qa
     - replacement: <REFERENCE_SERVER_URL>
       patterns:
         - https://inferno.healthit.gov/reference-server # prod reference server
@@ -181,11 +219,56 @@ comparison_config:
       pattern: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 ```
 
-#### Expected Results File and Alternates
+Common normalizations to consider include the following
 
-When comparing results, Inferno first identifies the file that contains the expected
-results. These are formatted as the output of the `session results` CLI command. Note
-that Inferno will generate the target file the first time a script is run.
+```yaml
+comparison_config:
+  normalized_strings:
+    # UUIDs. Use only if the script's UUIDs are generated on each run: fixed
+    # UUIDs, such as resource ids from fixtures, should usually be compared.
+    - replacement: <UUID>
+      pattern: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+    # JWTs, which usually contain issued-at and expiration times. The signature
+    # segment is empty for unsigned (alg: none) tokens.
+    - replacement: '<JWT>'
+      pattern: /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/
+    # PKCE use in OAuth
+    - replacement: code_challenge=<CODE_CHALLENGE>
+      pattern: /code_challenge=[A-Za-z0-9_-]{43}/
+    # Timestamps in a decoded JWT
+    - replacement: <EXP>
+      pattern: '/"exp\\*":\s*\K\d{10}/'
+    - replacement: <IAT>
+      pattern: '/"iat\\*":\s*\K\d{10}/'
+```
+
+#### Disabling Comparisons
+
+In some cases, certain parts of the results may be incomparable across runs or it
+may be impractical or undesirable to normalize the expected differences away.
+Comparison of sections of the results can be disabled using the following
+keys under the `comparison_config`:
+- the result message: `compare_result_message: false`
+- individual messages: `compare_messages: false`
+- requests: `compare_requests: false`
+- inputs and outputs: `compare_io: false`
+
+When not provided, the default is for the comparison to be performed. When disabled
+in this way the associated content is not included in the normalized expected
+results file.
+
+In scripts that define multiple sessions, comparisons can be disabled at the
+session level by nesting the key under the `sessions` key and then the
+configured name of the session, e.g.,
+
+```
+comparison_config:
+  sessions:
+    complex_io:
+      compare_io: false
+```
+
+#### Expected Result File Identification
 
 By default, the expected results file will be `<yaml basename>_expected.json`. For
 example, for a script configuration file named `g10.yaml`, the default expected file
@@ -301,8 +384,8 @@ matching `done` state.
 
 #### What action to take
 
-There are three kinds of actions that can be take by a step each specified by a different
-key. Only one can be defined for each step:
+There are four kinds of actions that can be taken by a step, each specified by a different
+key. Exactly one must be defined for each step:
 - `start_run:` Used to execute an Inferno test, group, or suite on one of the sessions
   started by this script. The following sub keys are used.
   - `runnable:` *Required* - the test, group, or suite to execute, specified as a short ID
@@ -317,8 +400,16 @@ key. Only one can be defined for each step:
         Relative paths are resolved from the directory containing this script file.
   - `session:` *Conditional* - when multiple sessions are defined the name (not the suite)
     of the session on which the run will be executed, otherwise omitted.
-- `command:` Specifies a shell command to execute. For example, a `curl` command to navigate
-  to an attestation URL or an external script that automates manipulation of the tested system.
+- `http_get:` Specifies an `http` or `https` URL to send a GET request to, such as a URL that
+  resumes a waiting test, e.g., `http_get: "{wait_outputs.resume_url}"`. The response body is
+  discarded. An error (4xx or 5xx) response is logged but does not fail the script; the
+  script fails only if the request cannot be made, such as for an invalid URL, a connection
+  failure, or a timeout. The request times out after the step's `timeout` (or the default
+  poll timeout when the step does not specify one). Unlike `command:`, `http_get:` steps
+  do not require the `--allow-commands` option.
+- `command:` Specifies a shell command to execute. For example, an external script that
+  automates manipulation of the tested system. For simple requests, such as navigating to an
+  attestation URL, prefer `http_get:`, which doesn't require opting in to arbitrary commands.
   See [these considerations](#defining-executing-and-securing-complex-commands)
   for creating, executing, and securing scripts with complex commands. 
 - `action:` Script-specific actions to bridge between steps. Defined actions include:
@@ -333,7 +424,7 @@ key. Only one can be defined for each step:
     next step details (see the details on [finding the next step](#how-to-look-for-the-next-step)
     below).
 
-The specifics of `start_run` and `command` actions may depend on dynamic session details.
+The specifics of `start_run`, `http_get`, and `command` actions may depend on dynamic session details.
 The following template tokens are allowed in fields of these actions which will be replaced
 with session-specific values at execution time. For most, there is both a named version for
 scripts with multiple sessions and a raw version for those with only a single session:
@@ -389,9 +480,10 @@ Considerations to keep in mind when creating script configuration files with mul
 ## Defining, Executing, and Securing Complex Commands
 
 The `command` action option allows execution of arbitrary logic as a part of running a script.
-The executed command can be as simple as a http request to trigger the end of an Inferno wait
-dialog to a complex scripted interaction with the tested system, for example visiting and
-manipulating the UI of the Inferno FHIR Reference Server using Selenium. The following
+The executed command can be anything from a simple script to a complex scripted interaction
+with the tested system, for example visiting and manipulating the UI of the Inferno FHIR
+Reference Server using Selenium. When all that is needed is a GET request, such as to trigger
+the end of an Inferno wait dialog, use an `http_get` action instead. The following
 are important considerations when using this feature:
 - The executed logic must be available to the local Inferno instance. If distributed with a test
   kit for use in CI/CD pipelines, this will mean including external scripts in the test kit. For
