@@ -144,10 +144,11 @@ or suite id, `result`, `result_message`, `messages` (type and message), `request
 verb, URL, and status), and `inputs`/`outputs` (name and value). Fields for comparisons
 [turned off in the script configuration file](#disabling-comparisons) are not stored, though
 the command line `--no-compare-*` flags don't change what is stored. Values are stored with
-all [normalizations](#normalized-strings) applied, so regenerating an expected results file
-only changes it when compared content changes. To get a session's full results (including
-result and request ids and timestamps), use the
-[`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions).
+all [normalizations](#normalized-strings) applied, results are listed in the order the suite
+defines them, as in the UI (each group before its contents), and the entries in each list are
+sorted, so regenerating an expected results file only changes it when compared content
+changes. To get a session's full results (including result and request ids and timestamps),
+use the [`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions).
 
 When the target expected results file does not exist, it will be written using the results
 of the run. The `execute_script` CLI will exit with an error status when the file
@@ -175,6 +176,27 @@ results with `-u` and review the diff after
 - adding, changing, or removing a [normalization rule](#normalized-strings),
 - renaming a session, or
 - changing a [comparison setting](#disabling-comparisons) in the script configuration file.
+
+#### Cleaning Up Result Files
+
+The actual results and comparison analysis files written when results don't match include a
+timestamp, so they accumulate across runs. Test kits created from the
+[inferno-template repository](https://github.com/inferno-framework/inferno-template) or the
+[`inferno new` CLI command](/docs/getting-started/inferno-cli.html#creating-a-new-test-kit)
+ignore these files in git (`execution_scripts/**/*_actual_results*.json` and
+`execution_scripts/**/*_compared_results*.csv` in `.gitignore`), so once they are no longer
+needed they can be removed with `git clean`:
+
+```sh
+# List the files that would be removed
+git clean -nX execution_scripts
+
+# Remove them
+git clean -fX execution_scripts
+```
+
+Note that `-X` removes all git-ignored files under `execution_scripts`, not only result files,
+so check the dry run output first if you keep other ignored files there.
 
 ## Creating Script Configuration Files
 
@@ -302,9 +324,9 @@ comparison_config:
         - https://inferno.healthit.gov/reference-server # prod reference server
         - https://inferno-qa.healthit.gov/reference-server # qa reference server
     - replacement: code_challenge=<CODE_CHALLENGE>
-      pattern: /code_challenge=[A-Za-z0-9+\/=_-]{43}/
+      pattern: /code_challenge=[A-Za-z0-9_-]{43}/
     - replacement: <UUID>
-      pattern: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+      pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
 ```
 
 Only values that change on every run and are unlikely to be mistaken for anything
@@ -319,7 +341,7 @@ comparison_config:
     # UUIDs. Use only if the script's UUIDs are generated on each run: fixed
     # UUIDs, such as resource ids from fixtures, should usually be compared.
     - replacement: <UUID>
-      pattern: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+      pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
     # JWTs, which usually contain issued-at and expiration times. The signature
     # segment is empty for unsigned (alg: none) tokens.
     - replacement: '<JWT>'
@@ -363,6 +385,11 @@ comparison_config:
     complex_io:
       compare_io: false
 ```
+
+A session's setting takes precedence over the script's setting, so a comparison disabled for
+the script can also be enabled for a single session (e.g., `compare_requests: true` to compare
+requests for only that session). Settings must be `true` or `false`, and unknown or misplaced
+settings and session names are reported as errors before the script runs.
 
 #### Expected Result File Identification
 
