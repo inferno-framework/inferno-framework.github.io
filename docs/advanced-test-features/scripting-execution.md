@@ -57,7 +57,7 @@ execution and provide a summary of the results comparison performed.
 Before creating any sessions, Inferno validates the script configuration file and exits
 with exit code 1 if problems are found, such as a missing or invalid key, a step without
 exactly one action, an invalid or [self-matching](#normalized-strings) normalization rule, an
-expected results file that isn't a JSON array of results, or `command` steps without the
+expected results file that can't be read or isn't a JSON array of results, or `command` steps without the
 `--allow-commands` option.
 
 Inferno will use exit code 3 when an error is encountered during execution. Error cases include the following,
@@ -319,8 +319,14 @@ different Inferno hosts, from triggering an execution failure. Each entry in the
 Because expected results are stored already normalized and are normalized again when compared,
 a rule's pattern must not match its own replacement. For example, a pattern of `token` with
 replacement `<token>`, or `/[A-Z]{4,}/` with the default `<NORMALIZED>`, would change the stored
-text again on every comparison so that it never matches. Such rules are reported as errors
-before the script runs.
+text again on every comparison so that it never matches. Rules whose pattern matches their own
+replacement are reported as errors before the script runs. This check looks at each rule's
+replacement on its own, so rules can still interact in ways it doesn't catch, such as one rule's
+replacement matching another rule's pattern (including the standard normalizations below) or
+a pattern that matches its replacement only in context (e.g., `/(?<=code=)\w*/`, which also
+matches the empty text after `code=` in `code=<NORMALIZED>`). If a script's results don't match
+right after regenerating them with `-u`, check the comparison output for a value that was
+normalized again.
 
 By default, session ids for every session in the script are replaced with `<NAME.session_id>`
 (where `NAME` is the session name, or the suite when no name is given) before the
@@ -464,10 +470,13 @@ each with the following keys:
     - `inputs.<name>` to check the value of an input used during the session.
     - `configuration_messages` to check the `messages` field of entries (one must match)
       in `test_suite.configuration_messages`.
-    - `inferno_base_url` to check the Inferno host.
+    - `inferno_base_url` to check the Inferno host: the value of the `--inferno-base-url` (`-I`)
+      option, or the configured base URL when not provided (e.g., `http://localhost:4567` for
+      a local Inferno).
   - **Match Criteria** (`matches:` and/or `not_matches:`): *Required* - a regex to use to check the value(s)
     either match or don't match. At least one must be provided, and if both are provided, both must
-    be satisfied. Quote values that YAML would otherwise read as numbers (e.g., `'4567'`).
+    be satisfied. Values must not be blank. Quote values that YAML would otherwise read as numbers
+    (e.g., `'4567'`).
 
 For example, the following configuration tells Inferno to use an alternate expected file
 that expects terminology failures when
