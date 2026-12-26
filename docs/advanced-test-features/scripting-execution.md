@@ -15,7 +15,7 @@ These changes may break scripts until this feature is officially released.
 Inferno supports the scripting of test suite execution through the `inferno execute_script`
 [CLI command](/docs/getting-started/inferno-cli#complex-scripted-execution). This command takes
 as input the location of one or more [configuration files](#creating-script-configuration-files)
-that tells Inferno when and how to perform
+that tell Inferno when and how to perform
 execution steps both inside and outside of Inferno. The results of the session are compared
 against the results of a known-good execution to identify any regressions. The script
 can be executed against the local Inferno instance or a specific remote instance. These scripts
@@ -23,7 +23,7 @@ can be built into [CI/CD Pipelines](/docs/ci-cd-usage#using-the-inferno-execute_
 
 ## Execution
 
-Three standard options for executing scripts include:
+Two standard options for executing scripts include:
 - Executing one or more scripts using the `execute_script` CLI: See the [CLI documentation](/docs/getting-started/inferno-cli#complex-scripted-execution)
   for details on the command.
 - Executing all scripts defined in the test kit's `execution_scripts` directory within GitHub,
@@ -41,16 +41,24 @@ When a script is executed, the following phases are performed:
 During execution, Inferno will print to the terminal details on its polling, matching, and actions during
 execution and provide a summary of the results comparison performed.
 
-Inferno will use exit code 3 when an error is encountered. Error cases include the following,
+Before creating any sessions, Inferno validates the script configuration file and exits
+with exit code 1 if problems are found, such as a missing or invalid key, a step without
+exactly one action, or `command` steps without the `--allow-commands` option.
+
+Inferno will use exit code 3 when an error is encountered during execution. Error cases include the following,
 separated into cases where a detailed results comparison is performed and those
 where it is not:
-- Reults comparison performed
+- Results comparison performed
   - Compared results for one or more sessions did not match.
-  - Script execution reached an unmatched stable state (no action specified for a `done` or `waiting` state).
+  - Script execution reached an unmatched stable state (no step specified for a `done`, `created`,
+    or `waiting` state).
+  - Script execution detected a loop (the same step matched twice in a row).
+  - A `command` exited with a non-zero status or an `http_get` request could not be made.
 - No results comparison performed
   - The expected results file for one or more sessions did not exist and was generated.
   - Script execution had to be interrupted due to a timeout. 
-  - The results contained an `error` result, indicating a problem in the test logic
+  - The results contained an `error` result, indicating a problem in the test logic.
+  - A template token could not be resolved or a file input could not be found.
 
 Otherwise, the CLI command will end with exit code 0 indicating success.
 
@@ -78,10 +86,10 @@ detailed in the [`comparison_config`](#result-comparison-config) section of the 
 configuration file.
 
 There is no requirement that the tests must pass for the results check to succeed.
-The exepected results file can indicate that some or all entries have a failing result
+The expected results file can indicate that some or all entries have a failing result
 (e.g., `fail` or `skip`) with particular details in their `result_message` and `messages`
 fields. This allows scripts that verify that particular tests fail under certain conditions
-and indicate this with expected messages. However, if any tests end with a `error` result,
+and indicate this with expected messages. However, if any tests end with an `error` result,
 indicating a problem in the test execution logic, the script execution will fail and result
 comparison will be skipped.
 
@@ -106,12 +114,12 @@ These files are named using the same prefix as the executed file and include a t
 they will be unique for each script execution.
 
 When the target expected results file does not exist or the `--update-expected` (`-u`) flag
-is passed the exepected results file will be written by normalizing the output of the
+is passed the expected results file will be written by normalizing the output of the
 [`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions). 
 Specifically, values that are expected to be different across runs like ids and timestamps
 are removed and standard and [configured](#normalized-strings) normalizations
 are applied. The `execute_script` CLI will exit with an error status when the file
-is created, unless the `-u` flag is used. After creation or update of a expected results
+is created, unless the `-u` flag is used. After creation or update of an expected results
 file in this way, users should review the results using the file and/or the Inferno
 UI to make sure that they are the expected results as subsequent script executions
 will perform the comparison using that file as the expected results.
@@ -138,8 +146,9 @@ file for a complete format reference.
 ### Sessions
 
 Each script configuration file will indicate a list (sequence) of one or more Inferno sessions to create under
-the `sessions:` top-level key. Each sequence includes
-- **Suite** (`suite:`): *Required* - the internal id for the suite or the title selected in the UI.
+the `sessions:` top-level key. Each entry includes
+- **Suite** (`suite:`): *Required* - the internal id for the suite or the title (or short title)
+  selected in the UI.
 - **Name** (`name:`): *Conditional* - a short key used to refer to the session in steps, template
   tokens (e.g., `{<name>.session_id}`), and the per-session `comparison_config:` entries.
   Required when multiple sessions are defined, otherwise optional (the suite id is used as the
@@ -181,19 +190,24 @@ a standard set of strings as well as those indicated in the `normalized_strings:
 This prevents these values, which are expected to be different between runs and across
 different Inferno hosts, from triggering an execution failure. Each entry in the sequence can be
 - A raw string: the exact string and its URL-encoded form are replaced with the string `<NORMALIZED>`
-- A raw regex: strings matching the regex are replaced with the string `<NORMALIZED>`
+- A raw regex (a string wrapped in `/.../`, optionally followed by flags such as `i`):
+  strings matching the regex are replaced with the string `<NORMALIZED>`. Unlike raw strings,
+  URL-encoded forms are not automatically replaced.
 - An object with two keys that provides specific replacement strings (useful for debugging):
   - `patterns:` a sequence of strings or regexes used to identify the strings to replace,
     which behave like the raw forms. (for single-entry lists, the `pattern:` can be used
     instead with the single value)
   - `replacement:` the string that replaces the patterns (e.g., `<UUID>`)
 
-The configured normalizations do not need to include these standard normalizations which
+Session ids for every session in the script are always replaced with `<NAME.session_id>`
+(where `NAME` is the session name, or the suite when no name is given) before the
+configured normalizations are applied, so configured rules can refer to these placeholders.
+
+The configured normalizations also do not need to include these standard normalizations which
 are performed automatically unless disabled by including `default_normalizations: false`
 in the comparison config:
-- Applied before the configured normalizations (note that these can be used in the
-  script-specific normalizaion rules):
-  - Session ids are replaced with `<NAME.session_id>`.
+- Applied before the configured normalizations (note that these placeholders can be used in the
+  script-specific normalization rules):
   - ISO 8601 timestamps are replaced with `<TIMESTAMP>`.
 - Applied after the configured normalizations:
   - The Inferno base URL (with or without its scheme's default port, e.g., `:443`)
@@ -232,7 +246,7 @@ comparison_config:
     # segment is empty for unsigned (alg: none) tokens.
     - replacement: '<JWT>'
       pattern: /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/
-    # PKCE use in OAuth
+    # PKCE code challenges using the S256 method, which are always 43 characters
     - replacement: code_challenge=<CODE_CHALLENGE>
       pattern: /code_challenge=[A-Za-z0-9_-]{43}/
     # Timestamps in a decoded JWT
@@ -261,7 +275,7 @@ In scripts that define multiple sessions, comparisons can be disabled at the
 session level by nesting the key under the `sessions` key and then the
 configured name of the session, e.g.,
 
-```
+```yaml
 comparison_config:
   sessions:
     complex_io:
@@ -272,11 +286,12 @@ comparison_config:
 
 By default, the expected results file will be `<yaml basename>_expected.json`. For
 example, for a script configuration file named `g10.yaml`, the default expected file
-would be `g10_expected.json`. A different file to use as the default can be
+would be `g10_expected.json`. In scripts with multiple sessions, the default for each
+session is `<yaml basename>_<session name>_expected.json`. A different file to use as the default can be
 specified in the `expected_results_file:` key. Inferno will interpret relative paths
 as relative to the script configuration file's directory.
 
-Some suites will expected differences between session results that go beyond string
+Some suites will have expected differences between session results that go beyond string
 normalizations. For example, suites that verify a server's TLS setup will fail
 when evaluating a local server without TLS setup, which may be the expected result
 when running in a CI/CD environment. For this situation, an alternate expected
@@ -292,15 +307,16 @@ each with the following keys:
     - `configuration_messages` to check the `messages` field of entries (one must match)
       in `test_suite.configuration_messages`.
     - `inferno_base_url` to check the Inferno host.
-  - **Match Criteria** (`matches:` or `not_matches`): *Required* - a regex to use to check the value(s)
-    either match or don't match.
+  - **Match Criteria** (`matches:` and/or `not_matches:`): *Required* - a regex to use to check the value(s)
+    either match or don't match. At least one must be provided, and if both are provided, both must
+    be satisfied. Quote values that YAML would otherwise read as numbers (e.g., `'4567'`).
 
 For example, the following configuration tells Inferno to use an alternate expected file
-the expects terminology failures when
+that expects terminology failures when
 1. It isn't running on a public Inferno host, and
 2. There is a configuration message indicating that there is a terminology build problem.
 
-```
+```yaml
 comparison_config:
   expected_results_file: g10_results_expected.json
   alternate_expected_files:
@@ -312,14 +328,14 @@ comparison_config:
           matches: ^There is a problem with the terminology resources
 ```
 
-If there are multiple matching `alternate_expected_file:` entries, the one listed first will be used.
+If there are multiple matching `alternate_expected_files:` entries, the one listed first will be used.
 
 When there are multiple sessions defined, both the `expected_results_file:` and `alternate_expected_files:`
 keys must be nested under a `sessions:` object with keys corresponding to the session name. If the
 above example was in a multi-session script associated with the session named `g10`, it would
 look like this:
 
-```
+```yaml
 comparison_config:
   sessions:
     g10:
@@ -333,7 +349,8 @@ comparison_config:
               matches: ^There is a problem with the terminology resources
 ```
 
-Note that the `normalized_strings:` key never appears under the `sessions:` key.
+Note that the `normalized_strings:` and `default_normalizations:` keys apply to the whole script
+and never appear under the `sessions:` key.
 
 ### Steps
 
@@ -355,32 +372,35 @@ The following subsections detail the keys related to each of these areas
 
 #### When to take the step
 
-Each step indicates when it will be take through three keys
+Each step indicates when it will be taken through three keys
 - `status:` *Required* - specifies the status to match with options:
   - `done` when a test run has completed
   - `waiting` when a test run is in progress but waiting for external input
   - `created` when a test session has been created, but no runs started yet
 - `last_completed:` *Conditional* - specifies a runnable in the form of an
-  internal id or short numeric id from the UI. 
+  internal id, short numeric id from the UI, or `suite` for the whole suite.
   - for `done`, will be the test, group, or suite that was executed when the run was started
   - for `waiting`, will be the test that initiated the wait
   - for `created`, will be omitted (nothing executed yet)
-- `session:` *Conditional* - when multiple sessions, the name (not suite id) of the
-  session to match on, otherwise omitted.
+- `session:` *Conditional* - the name (not suite id) of the session to match on. When
+  omitted, the step can match a state reached in any session. In scripts with multiple
+  sessions, it is required when `last_completed` is a short id (since short ids are
+  resolved using the session's suite) and recommended otherwise. In scripts with a single
+  session, it is omitted.
 
 Additionally, the optional `state_description:` key can be used to provide documentation
 describing the state. This has no functional effect, but is echoed during script execution
 for debugging purposes.
 
-Note that Inferno can be have other status (e.g., `running` and `cancelling`), but these
+Note that Inferno can have other statuses (e.g., `queued`, `running`, and `cancelling`), but these
 do not represent stable states where Inferno is waiting for an action, so they will never
 be used in scripts.
 
 Conversely, Inferno needs to know what to do in any stable state that is reached. If no
 step matches a `done` or `created` state that Inferno reaches, then the script will end
-with an error (results not checked). If no step matches a `waiting` state, then Inferno
-will cancel the current run (ending the wait) and attempt to continue with the next
-matching `done` state.
+with an error (results are still checked). If no step matches a `waiting` state, then Inferno
+will cancel the current run (ending the wait) and the script will end with an error once
+the cancellation completes (results are still checked).
 
 #### What action to take
 
@@ -389,7 +409,7 @@ key. Exactly one must be defined for each step:
 - `start_run:` Used to execute an Inferno test, group, or suite on one of the sessions
   started by this script. The following sub keys are used.
   - `runnable:` *Required* - the test, group, or suite to execute, specified as a short ID
-    from the UI or an internal id.
+    from the UI, an internal id, or `suite` for the whole suite.
   - `inputs:` *Optional* - key-value pairs indicating inputs to be merged into those already
     stored in the session (from the preset or previous run inputs or outputs). Each key must
     be the internal name for the input (from the UI, use the yaml or json view of the inputs
@@ -398,8 +418,9 @@ key. Exactly one must be defined for each step:
       - *an object or sequence*: the json representation will be used as the input value; or
       - *a file path prefixed with `@`*: the contents of the file will be used as the input value.
         Relative paths are resolved from the directory containing this script file.
-  - `session:` *Conditional* - when multiple sessions are defined the name (not the suite)
-    of the session on which the run will be executed, otherwise omitted.
+  - `session:` *Conditional* - when multiple sessions are defined, the name (not the suite)
+    of the session on which the run will be executed; otherwise omitted and the run is
+    executed on the single session.
 - `http_get:` Specifies an `http` or `https` URL to send a GET request to, such as a URL that
   resumes a waiting test, e.g., `http_get: "{wait_outputs.resume_url}"`. The response body is
   discarded. An error (4xx or 5xx) response is logged but does not fail the script; the
@@ -412,7 +433,7 @@ key. Exactly one must be defined for each step:
   attestation URL, prefer `http_get:`, which doesn't require opting in to arbitrary commands.
   See [these considerations](#defining-executing-and-securing-complex-commands)
   for creating, executing, and securing scripts with complex commands. 
-- `action:` Script-specific actions to bridge between steps. Defined actions include:
+- `action:` Script-specific actions to bridge between steps (case-insensitive). Defined actions include:
   - `END_SCRIPT` used on the distinguished final step. The execution will end successfully
     after this step.
   - `NOOP` used on steps that don't require an action, but indicate that another step is
@@ -433,7 +454,14 @@ scripts with multiple sessions and a raw version for those with only a single se
   (`{<session name>.result_message}` when multiple sessions)
 - **Output Value** (from waiting tests only): `{wait_outputs.KEY}`
   (`{<session name>.wait_outputs.KEY}` when multiple sessions)
-- **Inferno URL**: `{inferno_base_url}` (no session-specific version - always the same for all sessions)
+- **Inferno URL**: `{inferno_base_url}` (no session-specific version - always the same for all sessions).
+  This is the value of the `--inferno-base-url` (`-I`) option, or the configured base URL when not provided.
+
+Tokens are also replaced within the contents of `@` file inputs. In `start_run` input values
+provided as an object or sequence, and in the contents of `.json` file inputs, tokens are assumed
+to appear within JSON strings and the replaced values are JSON-escaped. If a token cannot be
+resolved (e.g., a `{result_message}` token when the session is not waiting), the script ends
+with an error.
 
 Additionally, the optional `action_description:` key can be used to provide documentation
 describing the action. This has no functional effect, but is echoed during script execution
@@ -445,9 +473,10 @@ After taking an action, script execution returns to a polling mode where it chec
 of a session to determine if it has reached a stable state to match against to identify the
 next step. The step that was just executed can control two aspects of this process using
 the following keys:
-- `timeout:` *Optional* - specifies a number of sections to wait before aborting by canceling
-  the run. The default is 120 seconds. After cancelling, Inferno will try to continue matching
-  other states, but will still ultimately indicate failure for the script as a whole.
+- `timeout:` *Optional* - specifies a number of seconds to wait for the next matching state.
+  The default is 120 seconds, which can be changed using the `--default-poll-timeout` (`-t`)
+  option. If the timeout is reached, the script ends with an error and results are not
+  checked. For `http_get` steps, this is also the timeout for the request.
 - `next_poll_session:` *Optional* - the name (not suite id) of the session to poll for the next
   step. Inferno only ever polls one session at a time, so in scripts with multiple sessions,
   it must be told which session to poll next. The first session configured is used to start.
@@ -461,14 +490,14 @@ Inferno suites against each other.
 
 Considerations to keep in mind when creating script configuration files with multiple sessions:
 - Include the `name:` key for each session for use as a key to refer to the session in the steps.
-- The biggest change in that steps are specific to sessions and Inferno needs to know which session
-  to poll next after each session. This means that steps
+- The biggest change is that steps are specific to sessions and Inferno needs to know which session
+  to poll next after each step. This means that steps
   - Will always declare the name of the session they match in the `session:` key.
   - Will sometimes declare the name of the next session to poll in the `next_poll_session:` key if
-    diferent from the session of the matched step. This corresponds to steps in the manual execution
-    where the tester must change over to the tab of the another session's UI.
-- Templates for dynamic values in executed actions (commands and Inferno runs) will use the session-specific
-  form.
+    different from the session of the matched step. This corresponds to steps in the manual execution
+    where the tester must change over to the tab of another session's UI.
+- Templates for dynamic values in executed actions (commands, http requests, and Inferno runs)
+  will use the session-specific form.
 - `NOOP` actions can be used to help clarify sequencing. For example, if two
   sessions both have long running tests that interact but complete in a particular
   order due to wait interactions and don't require any external interactions. You
@@ -492,7 +521,9 @@ are important considerations when using this feature:
   - Within the `:test` and `:development` sections of the Gemfile and handle `LoadError` exception
     explicitly to warn users that use the script that they need to add additional gem dependencies.
 - Scripts that use `command` actions must be executed with the `--allow-commands` option of the
-  `execute_script` CLI enabled. This guard forces users to opt-in to arbitrary commands.
+  `execute_script` CLI enabled. This guard forces users to opt in to arbitrary commands. When
+  running multiple scripts using a wildcard pattern (or no pattern), scripts whose filename
+  contains `_with_commands` are run with this option automatically.
 - Be careful executing scripts that have commands which you have not reviewed.
 
 ## Example Scripts
@@ -502,7 +533,7 @@ The following Test Kits include scripts that can be executed. To execute any of 
 2. Either
    - Run all the defined scripts under the local `execution_scripts` directory by executing
      `bundle exec inferno execute_script`, or
-   - Locate the a single target script configuration file under the `execution_scripts` directory
+   - Locate a single target script configuration file under the `execution_scripts` directory
       and run `bundle exec inferno execute_script execution_scripts/path/to/script_config_file.yaml`
       pointing to the desired configuration file.
 
@@ -522,7 +553,7 @@ The following Test Kits include scripts that can be executed. To execute any of 
   The US Core test kit includes [execution scripts](https://github.com/inferno-framework/us-core-test-kit/tree/main/execution_scripts)
   for both the complete server test and for just the API tests for each version of US Core.
 - [**(g)(10) Certification**](https://github.com/onc-healthit/onc-certification-g10-test-kit):
-  The (g)(10) Certification test kit (and [US Core Core test kit](https://github.com/inferno-framework/us-core-test-kit/tree/main/execution_scripts)) 
+  The (g)(10) Certification test kit (and [US Core test kit](https://github.com/inferno-framework/us-core-test-kit/tree/main/execution_scripts)) 
   contains [scripts](https://github.com/onc-healthit/onc-certification-g10-test-kit/tree/main/execution_scripts)
   that demonstrate one approach to scripting external interactions with tested systems, in this
   case the Inferno Reference Server.
