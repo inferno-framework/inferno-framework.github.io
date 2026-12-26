@@ -13,7 +13,7 @@ NOTE: This feature is experimental and details are subject to change.
 These changes may break scripts until this feature is officially released.
 
 NOTE: Inferno Core 1.8.0 changed the format of expected results files and what is compared:
-- Existing expected results files will not match until they are regenerated. Run
+- Existing expected results files will not match with the default settings until they are regenerated. Run
   `bundle exec inferno execute_script -u` for each script and review the changes with
   `git diff` before committing (see [Updating Expected Results](#updating-expected-results)).
 - Existing expected results files can still be compared as before while confirming a change
