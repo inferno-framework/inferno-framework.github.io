@@ -195,7 +195,9 @@ Subcommands include:
 - **`compare SESSION_ID`**
 
   Compare a session's results against expected results from a file or another session.
-  Exits `0` when results match; exits `3` when they do not.
+  Exits `0` when results pass; exits `3` when they do not. Results pass when they match or, when
+  messages are compared, differ only in warning or info messages (unless `--strict_messages` is set).
+  See [Warning and Info Message Differences](/docs/advanced-test-features/scripting-execution#warning-and-info-message-differences).
 
   **Options**:
   - `-I`, `--inferno_base_url`: URL of the target Inferno service.
@@ -209,6 +211,9 @@ Subcommands include:
     session will be used as the expected results. When the compared session's results do not match
     comparison details will not be written to file (use the `-f` option).
   - `-m`, `--compare_messages`: Also compare per-test messages (not only pass/fail result). Default: `false`.
+  - `--strict_messages`: When comparing messages, fail when warning or info messages differ. By default,
+    results that differ only in warning or info messages pass, though they are reported as not matched.
+    Default: `false`.
   - `-r`, `--compare_result_message`: Also compare each test's `result_message` string. Default: `false`.
   - `--compare_requests`: Also compare requests (direction, verb, URL, and status). Normalized strings
     are applied to the URL. Default: `false`.
@@ -223,12 +228,15 @@ Subcommands include:
   - `-d`, `--only_different_messages`: When displaying messages, requests, and inputs/outputs in the CSV
     output, only show mismatched ones. Default: `false`.
 
-  **Output**: JSON with a top-level `matched` boolean and a `results` array. Each entry
-  contains `id`, `type` (`Compared` / `Missing` / `Additional`), `matched`,
+  **Output**: JSON with top-level `matched` and `passed` booleans and a `results` array. Each entry
+  contains `id`, `type` (`Compared` / `Missing` / `Additional`), `matched`, `passed`,
   `expected_result`, and `actual_result`. When `-m`, `-r`, `--compare_requests`, or `--compare_io`
-  are set, the corresponding fields are included as well.
+  are set, the corresponding fields are included as well. `matched` is `true` only when there are
+  no differences, while `passed` is also `true` when the only differences are tolerated warning or
+  info message differences (e.g., `"matched": false` with `"passed": true`). In that case, the number
+  of tolerated differences is also reported.
 
-  When `-f` is provided and results do not match, two files are written to the same
+  When `-f` is provided and results do not match (even if they pass), two files are written to the same
   directory as the expected results file. If the provided file name ends with
   `expected.json`, the `<prefix>` will be everything before that. Otherwise, it will be empty.
   When `-I` is provided, the `<host>` suffix identifies the Inferno host (e.g., `_inferno.healthit.gov`).
@@ -279,6 +287,11 @@ pattern (or no pattern), scripts whose filename contains `_with_commands` are ru
 - `--no-compare-messages`, `--no-compare-result-message`, `--no-compare-requests`, `--no-compare-io`:
   Skip comparing messages, result messages, requests, or inputs/outputs, respectively, for this run.
   These flags don't change what is stored in expected results files. All comparisons are performed by default.
+- `--strict_messages`: Fail when warning or info messages differ, for every script and session, even
+  when a script sets `strict_messages: false`. By default, results that differ only in warning or info
+  messages pass, though actual results and comparison files are still written. See
+  [Warning and Info Message Differences](/docs/advanced-test-features/scripting-execution#warning-and-info-message-differences).
+  Default: `false`.
 - `-d`, `--[no-]only_different_messages`: Only show messages, requests, and inputs/outputs that differ
   in the comparison CSV output. Default: `true`.
 

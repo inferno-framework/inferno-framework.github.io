@@ -23,6 +23,12 @@ NOTE: Inferno Core 1.8.0 changed the format of expected results files and what i
   or to [disable these comparisons](#disabling-comparisons).
 - Script configuration files are now validated before they run, so existing scripts with errors
   may fail until the reported issues are addressed.
+- `alternate_expected_files` conditions on the `inferno_base_url` field now check the configured
+  base URL when `-I` isn't provided, rather than an empty string. Scripts that selected an alternate
+  file by matching an empty value (e.g., `not_matches: '.+'`) should match the local base URL instead
+  (see [Expected Result File Identification](#expected-result-file-identification)).
+- Results that differ only in warning or info messages now pass by default, though the
+  differences are still reported (see [Warning and Info Message Differences](#warning-and-info-message-differences)).
 - The [`http_get` step action](#what-action-to-take) requires Inferno Core 1.7.0 or later.
 
 Inferno supports the scripting of test suite execution through the `inferno execute_script`
@@ -64,7 +70,8 @@ Inferno will use exit code 3 when an error is encountered during execution. Erro
 separated into cases where a detailed results comparison is performed and those
 where it is not:
 - Results comparison performed
-  - Compared results for one or more sessions did not match.
+  - Compared results for one or more sessions did not match, other than
+    [tolerated warning or info message differences](#warning-and-info-message-differences).
   - Script execution reached an unmatched stable state (no step specified for a `done`, `created`,
     or `waiting` state).
   - Script execution detected a loop (the same step matched twice in a row).
@@ -127,12 +134,44 @@ knowledge of the script's sessions and configured normalizations. Comparison inv
 A comparison is performed only when neither the command line nor the script configuration
 file turns it off.
 
+Messages, requests, and inputs and outputs are each compared as unordered lists: entries are
+matched by their compared fields regardless of the order in which they appear, and a duplicate
+entry must appear the same number of times on both sides. Input and output values too large for
+Inferno to display are replaced in results with a message containing a link that varies by run,
+so for these only the fact that the value was too large is compared. A result entry that appears
+in only one of the expected and actual results doesn't match.
+
+#### Warning and Info Message Differences
+
+Warning and info messages, such as validation messages that depend on services like
+`tx.fhir.org`, can change between runs without the results changing. So by default, when
+messages are compared, a result whose only differences are in warning or info messages
+passes. These differences are still reported: Inferno logs that the comparison passed despite
+the number of warning or info message differences, and the actual results and comparison
+analysis files are still written so they can be reviewed.
+
+A result still fails when
+- an error message (or a message of any type other than warning or info) differs,
+- a message's type changed (e.g., from `warning` to `error`), since that leaves an unmatched
+  error message on one side,
+- any other compared field (the status, result message, requests, or inputs and outputs) also differs, or
+- the result exists in only one of the actual and expected results.
+
+To fail on warning and info message differences as well, for example when testing an update
+to the validator or a terminology server, either
+- set `strict_messages: true` in the script's [`comparison_config`](#disabling-comparisons)
+  (or for a single session in a multi-session script), or
+- run with the `--strict-messages` command line flag, which applies to every script and session
+  in the run, regardless of the script's settings.
+
 Note that the standalone `inferno session compare -f` CLI applies the standard normalizations
 for the Inferno given with `-I`, but it doesn't know the script's sessions or its
 `normalized_strings`. Expected results files that contain `<NAME.session_id>` placeholders
 or depend on the script's normalizations must be compared by running the script.
 
-When the actual and expected results do not match, two files will be written in the same location as the expected file:
+When the actual and expected results do not match, including when they pass with only
+[tolerated warning or info message differences](#warning-and-info-message-differences),
+two files will be written in the same location as the expected file:
 - actual results: a json file with the actual results in the same form as the expected
   results file (only the compared fields, normalized).
 - comparison analysis: a csv file with details of results that differed, including normalized details.
@@ -446,6 +485,17 @@ the script can also be enabled for a single session (e.g., `compare_requests: tr
 requests for only that session). Settings must be `true` or `false`, and unknown or misplaced
 settings and session names are reported as errors before the script runs.
 
+Similarly, `strict_messages: true` makes [warning and info message differences](#warning-and-info-message-differences)
+fail the comparison. It can be set for the whole script or for a single session, with the
+session's setting taking precedence. Unlike the comparison settings above, it doesn't change
+what is stored in expected results files. The `--strict-messages` command line flag turns it on
+for every session, even when the script sets `strict_messages: false`.
+
+```yaml
+comparison_config:
+  strict_messages: true
+```
+
 #### Expected Result File Identification
 
 By default, the expected results file will be `<yaml basename>_expected.json`. For
@@ -468,11 +518,12 @@ each with the following keys:
   contains keys for
   - **Target field** (`field:`): *Required* - the value to check. Can be one of
     - `inputs.<name>` to check the value of an input used during the session.
-    - `configuration_messages` to check the `messages` field of entries (one must match)
-      in `test_suite.configuration_messages`.
+    - `configuration_messages` to check the `messages` field of entries
+      in `test_suite.configuration_messages`. `matches:` is satisfied if any message matches, and
+      `not_matches:` is satisfied if none do.
     - `inferno_base_url` to check the Inferno host: the value of the `--inferno-base-url` (`-I`)
       option, or the configured base URL when not provided (e.g., `http://localhost:4567` for
-      a local Inferno).
+      a local Inferno), without a trailing slash.
   - **Match Criteria** (`matches:` and/or `not_matches:`): *Required* - a regex to use to check the value(s)
     either match or don't match. At least one must be provided, and if both are provided, both must
     be satisfied. Values must not be blank. Quote values that YAML would otherwise read as numbers

@@ -28,6 +28,9 @@ Key considerations when using this GitHub workflow:
 - [Script configuration files](/docs/advanced-test-features/scripting-execution.html#creating-script-configuration-files)
   defined anywhere under the `execution_scripts` directory will be identified and executed.
 - All executed scripts are expected to complete successfully with the expected results.
+  By default, results that differ only in warning or info messages (e.g., from changing terminology
+  server responses) still pass; see
+  [Warning and Info Message Differences](/docs/advanced-test-features/scripting-execution#warning-and-info-message-differences).
 - Scripts whose filename contains `_with_commands` (e.g., `g10_with_commands.yaml`) will be run
   with the `--allow-commands` flag of the `execute_script` CLI set. Use that naming convention
   whenever your scripts include `command` actions. Scripts that only use `http_get` actions
@@ -48,6 +51,8 @@ The actual result json files contain only the compared fields, normalized in the
 as the [expected results files](/docs/advanced-test-features/scripting-execution#expected-results-files).
 To see full result details, including result and request ids and timestamps, use the
 [`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions) or the Inferno UI.
+These files are also written for scripts that passed with only tolerated warning or info
+message differences, so a passing script can still produce them.
 
 Note that in cases where the script execution does not perform the
 results comparison and no actual result files are generated because
