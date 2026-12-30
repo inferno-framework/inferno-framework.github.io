@@ -21,16 +21,20 @@ a [standard Github Workflow file](https://github.com/inferno-framework/inferno-t
 that finds [script configuration files](/docs/advanced-test-features/scripting-execution.html#creating-script-configuration-files)
 defined under the `execution_scripts` directory and runs each of them against a freshly
 created Inferno instance running the test kit defined in the repository. This script is
-trigged automatically on pull requests opened against the main branch and can also be
+triggered automatically on pull requests opened against the main branch and can also be
 manually triggered.
 
 Key considerations when using this GitHub workflow:
 - [Script configuration files](/docs/advanced-test-features/scripting-execution.html#creating-script-configuration-files)
   defined anywhere under the `execution_scripts` directory will be identified and executed.
 - All executed scripts are expected to complete successfully with the expected results.
-- Scripts that end in `_with_commands.yaml` will be run with the `--allow-commands` flag of the
-  `execute_script` CLI set. Use that naming convention whenever your scripts include `command`
-  actions.
+  By default, results that differ only in warning or info messages (e.g., from changing terminology
+  server responses) still pass; see
+  [Warning and Info Message Differences](/docs/advanced-test-features/scripting-execution#warning-and-info-message-differences).
+- Scripts whose filename contains `_with_commands` (e.g., `g10_with_commands.yaml`) will be run
+  with the `--allow-commands` flag of the `execute_script` CLI set. Use that naming convention
+  whenever your scripts include `command` actions. Scripts that only use `http_get` actions
+  don't need it.
 - Any `command` action scripts must be runnable on a `ubuntu-latest` using the contents of the
   repository with Inferno's standard Ruby setup. You can modify the workflow if your commands
   require additional setup to execute.
@@ -42,6 +46,13 @@ will output debugging artifacts including
 - The inferno test kit process log
 - Docker container logs
 - Actual result json and comparison analysis csv files
+
+The actual result json files contain only the compared fields, normalized in the same way
+as the [expected results files](/docs/advanced-test-features/scripting-execution#expected-results-files).
+To see full result details, including result and request ids and timestamps, use the
+[`inferno session results` CLI](/docs/getting-started/inferno-cli#manage-sessions) or the Inferno UI.
+These files are also written for scripts that passed with only tolerated warning or info
+message differences, so a passing script can still produce them.
 
 Note that in cases where the script execution does not perform the
 results comparison and no actual result files are generated because

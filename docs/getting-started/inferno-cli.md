@@ -195,31 +195,55 @@ Subcommands include:
 - **`compare SESSION_ID`**
 
   Compare a session's results against expected results from a file or another session.
-  Exits `0` when results match; exits `3` when they do not.
+  Exits `0` when results pass; exits `3` when they do not. Results pass when they match or, when
+  messages are compared, differ only in warning or info messages (unless `--strict_messages` is set).
+  See [Warning and Info Message Differences](/docs/advanced-test-features/scripting-execution#warning-and-info-message-differences).
 
   **Options**:
   - `-I`, `--inferno_base_url`: URL of the target Inferno service.
   - `-f`, `--expected_results_file`: Path to a JSON file containing the expected results. When the session
     results do not match the expected results in the file, generated comparison files will be placed in
-    the same directory.
+    the same directory. Expected results files written by `execute_script` can be compared unless they
+    contain `<NAME.session_id>` placeholders, depend on the script's `normalized_strings`, or lack the
+    fields of comparisons the script turns off; compare those by
+    [running the script](/docs/advanced-test-features/scripting-execution#check-results).
   - `-s`, `--expected_results_session`: Session ID on the same server. The results of this indicated
     session will be used as the expected results. When the compared session's results do not match
     comparison details will not be written to file (use the `-f` option).
   - `-m`, `--compare_messages`: Also compare per-test messages (not only pass/fail result). Default: `false`.
+  - `--strict_messages`: When comparing messages, fail when warning or info messages differ. By default,
+    results that differ only in warning or info messages pass, though they are reported as not matched.
+    Default: `false`.
   - `-r`, `--compare_result_message`: Also compare each test's `result_message` string. Default: `false`.
+  - `--compare_requests`: Also compare requests (direction, verb, URL, and status). Normalized strings
+    are applied to the URL. Default: `false`.
+  - `--compare_io`: Also compare inputs and outputs (name and value). Normalized strings are applied
+    to the values. Default: `false`.
   - `-n`, `--normalized_strings`: List of literal strings and regexes which will be used to normalize
     strings prior to comparison. For literal strings, the URL-encoded version will be replaced as well.
+    These are applied after ISO 8601 timestamps are replaced with `<TIMESTAMP>`, and before the Inferno
+    base URL and 64-character lowercase hex values are replaced with `<INFERNO_BASE_URL>` and
+    `<RANDOM_64_CHAR_HEX>`, which are always applied. See
+    [Normalized Strings](/docs/advanced-test-features/scripting-execution#normalized-strings) for details.
+  - `-d`, `--only_different_messages`: When displaying messages, requests, and inputs/outputs in the CSV
+    output, only show mismatched ones. Default: `false`.
 
-  **Output**: JSON with a top-level `matched` boolean and a `results` array. Each entry
-  contains `id`, `type` (`Compared` / `Missing` / `Additional`), `matched`,
-  `expected_result`, and `actual_result`. When `-m` or `-r` are set, the corresponding
-  message fields are included as well.
+  **Output**: JSON with top-level `matched` and `passed` booleans and a `results` array. Each entry
+  contains `id`, `type` (`Compared` / `Missing` / `Additional`), `matched`, `passed`,
+  `expected_result`, and `actual_result`. When `-m`, `-r`, `--compare_requests`, or `--compare_io`
+  are set, the corresponding fields are included as well. `matched` is `true` only when there are
+  no differences, while `passed` is also `true` when the only differences are tolerated warning or
+  info message differences (e.g., `"matched": false` with `"passed": true`). In that case, the number
+  of tolerated differences is also reported.
 
-  When `-f` is provided and results do not match, two files are written to the same
+  When `-f` is provided and results do not match (even if they pass), two files are written to the same
   directory as the expected results file. If the provided file name ends with
-  `expected.json`, the `<prefix>` will be everything before that. Otherwise, it will be empty:
-  - `<prefix>actual_results_<timestamp>.json` — the session's actual results
-  - `<prefix>compared_results_<timestamp>.csv` — a CSV diff of the mismatched results
+  `expected.json`, the `<prefix>` will be everything before that. Otherwise, it will be empty.
+  When `-I` is provided, the `<host>` suffix identifies the Inferno host (e.g., `_inferno.healthit.gov`).
+  Otherwise, it will be empty:
+  - `<prefix>actual_results_<timestamp><host>.json` — the session's actual results, containing only
+    the fields that can be compared, normalized (use `inferno session results` for full results)
+  - `<prefix>compared_results_<timestamp><host>.csv` — a CSV diff of the mismatched results
 
   ```sh
   bundle exec inferno session compare 7uLiz9qX4og -I https://inferno.healthit.gov/suites -f expected.json -m -n
@@ -246,7 +270,30 @@ Scripts are executed against the local running Inferno instance by default (both
 and the test kit must be running). Execution can be performed against a remote Inferno instance by providing
 the root Inferno url using the `-I` option. To reduce the risk of running unsafe commands
 unintentionally, the `--allow-commands` flag must be passed when the executed script
-uses `command:` actions to execute separately defined scripts. See [Defining, Executing, and Securing Complex Commands](/docs/advanced-test-features/scripting-execution#defining-executing-and-securing-complex-commands) for additional details.
+uses `command:` actions to execute separately defined scripts. When running multiple scripts using a
+pattern (or no pattern), scripts whose filename contains `_with_commands` are run with
+`--allow-commands` automatically. See [Defining, Executing, and Securing Complex Commands](/docs/advanced-test-features/scripting-execution#defining-executing-and-securing-complex-commands) for additional details.
+
+**Options**:
+- `-I`, `--inferno_base_url`: URL of the target Inferno service.
+- `--allow_commands`: Allow script steps that run arbitrary shell commands. Scripts with `command:`
+  steps will fail unless this flag is set. Default: `false`.
+- `-u`, `--update_expected`: Overwrite the expected results file with the actual results whenever
+  its stored content would change, instead of writing actual results and comparison files, and
+  treat the comparison as passing. Review the changes with `git diff`. Default: `false`.
+- `-t`, `--default_poll_timeout`: Default seconds to wait for a matching step before timing out.
+  Default: `120`.
+- `-p`, `--poll_interval`: Seconds between status polls. Default: `3`.
+- `--no-compare-messages`, `--no-compare-result-message`, `--no-compare-requests`, `--no-compare-io`:
+  Skip comparing messages, result messages, requests, or inputs/outputs, respectively, for this run.
+  These flags don't change what is stored in expected results files. All comparisons are performed by default.
+- `--strict_messages`: Fail when warning or info messages differ, for every script and session, even
+  when a script sets `strict_messages: false`. By default, results that differ only in warning or info
+  messages pass, though actual results and comparison files are still written. See
+  [Warning and Info Message Differences](/docs/advanced-test-features/scripting-execution#warning-and-info-message-differences).
+  Default: `false`.
+- `-d`, `--[no-]only_different_messages`: Only show messages, requests, and inputs/outputs that differ
+  in the comparison CSV output. Default: `true`.
 
 For example, the following command would run the script defined in file `execution_scripts/g10_with_commands.yaml`,
 including `command:` actions, on the instance of
